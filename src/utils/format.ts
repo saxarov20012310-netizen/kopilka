@@ -46,3 +46,11 @@ export function plural(n: number, forms: [string, string, string]): string {
 export function daysWord(n: number): string {
   return plural(n, ['день', 'дня', 'дней'])
 }
+
+export function shiftsWord(n: number): string {
+  return plural(n, ['смена', 'смены', 'смен'])
+}
+
+export function paymentsWord(n: number): string {
+  return plural(n, ['выплата', 'выплаты', 'выплат'])
+}

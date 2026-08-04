@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { useStore } from '../store/store'
 import { calcPlanDelta, calcProgress, type PlanDelta, type Progress } from '../utils/calc'
 import { formatRub } from '../utils/format'
+import { monthNameGen, todayISO } from '../utils/date'
 
 /**
  * Карточка «Совет» — одна фраза о положении относительно плана к цели.
@@ -60,15 +61,17 @@ function pickHeadline(
           seed
         ),
       }
+    // Рубли отставания/опережения не называем — они уже учтены в переносе
+    // на карте месяца, второе число рядом только спорило бы с первым.
     case 'ahead':
       return {
         tone: 'ink',
-        text: `Ты впереди плана на ${formatRub(pd.delta)} — отличный темп!`,
+        text: 'Ты впереди плана — норма следующего месяца будет меньше.',
       }
     case 'behind':
       return {
         tone: 'expense',
-        text: `Немного отстаёшь от плана — на ${formatRub(-pd.delta)}. Подтяни в этом месяце.`,
+        text: `Немного отстаёшь от плана — это уже учтено в норме ${monthNameGen(todayISO())}.`,
       }
     case 'onTrack':
     default:

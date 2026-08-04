@@ -4,9 +4,9 @@ import { TransactionRow } from '../components/TransactionRow'
 import { Card } from '../components/Card'
 import { Segmented } from '../components/Segmented'
 import { haptic } from '../hooks/useTelegram'
-import { formatRub, daysWord } from '../utils/format'
-import { formatDay, todayISO, monthNamePrep, fromISO } from '../utils/date'
-import { affectsSavings, calcMonthEarnings } from '../utils/calc'
+import { formatRub, daysWord, shiftsWord } from '../utils/format'
+import { formatDay, todayISO, monthNamePrep, monthNameGen, fromISO } from '../utils/date'
+import { affectsSavings, calcMonthEarnings, calcMonthPace, calcAllocation } from '../utils/calc'
 import { CategoryIcon } from '../components/icons'
 import type { Transaction, TxKind } from '../types/models'
 import type { OpenAdd, OpenEdit } from '../App'
@@ -28,6 +28,8 @@ export function Transactions({ onAdd, onEdit }: { onAdd: OpenAdd; onEdit: OpenEd
 
   const groups = useMemo(() => groupByDate(filtered), [filtered])
   const earnings = useMemo(() => calcMonthEarnings(state), [state])
+  const mp = useMemo(() => calcMonthPace(state), [state])
+  const alloc = useMemo(() => calcAllocation(state), [state])
 
   if (mode === 'earnings') {
     const mon = monthNamePrep(todayISO())
@@ -36,7 +38,10 @@ export function Transactions({ onAdd, onEdit }: { onAdd: OpenAdd; onEdit: OpenEd
     const now = fromISO(todayISO())
     const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
     const daysLeftInMonth = lastDay - now.getDate() + 1
-    const perDayFree = earnings.free > 0 ? Math.floor(earnings.free / daysLeftInMonth) : 0
+    // Тратить можно то, что останется после нормы копилки: будущие поступления
+    // закроют её частично, недостающее придётся взять из уже полученного.
+    const perDayFree =
+      earnings.freeAfterGoal > 0 ? Math.floor(earnings.freeAfterGoal / daysLeftInMonth) : 0
     return (
       <div className="page-enter mx-auto max-w-md px-4 pb-[calc(var(--safe-bottom)+104px)]" style={{ paddingTop: 'calc(var(--safe-top) + 10px)' }}>
         <h1 className="mb-3 text-[19px] font-bold">История</h1>
@@ -61,7 +66,14 @@ export function Transactions({ onAdd, onEdit }: { onAdd: OpenAdd; onEdit: OpenEd
               <div className="mt-0.5 font-bold tabular text-lime">
                 {formatRub(Math.max(0, earnings.savedThisMonth))}
               </div>
-              <div className="text-[10.5px] text-[#83869E]">{savedPct}%</div>
+              <div className="text-[10.5px] text-[#83869E]">
+                {earnings.received > 0
+                  ? `${savedPct}%`
+                  : earnings.savedThisMonth > 0
+                    ? 'из прошлых денег'
+                    : '—'}
+                {state.goals.length > 1 && ' · во все цели'}
+              </div>
             </div>
             <div>
               <div className="text-[#83869E]">Потрачено</div>
@@ -71,28 +83,59 @@ export function Transactions({ onAdd, onEdit }: { onAdd: OpenAdd; onEdit: OpenEd
             </div>
             <div>
               <div className="text-[#83869E]">Свободно</div>
+              {/* Красным — только настоящий перерасход. Минус из-за того, что
+                  отложил из прошлых денег, обвинением быть не должен. */}
               <div
                 className={`mt-0.5 font-bold tabular ${
-                  earnings.free < 0 ? 'text-[#FF7A85]' : 'text-[#EFF0FA]'
+                  earnings.overspent > 0 ? 'text-[#FF7A85]' : 'text-[#EFF0FA]'
                 }`}
               >
-                {formatRub(earnings.free)}
+                {earnings.received === 0 && earnings.free < 0 ? '—' : formatRub(earnings.free)}
               </div>
             </div>
           </div>
           <div className="mt-3 text-[11.5px] leading-snug text-[#83869E]">
-            {earnings.expected > 0 && <>Ещё придёт {formatRub(earnings.expected)}. </>}
-            {earnings.free < 0 ? (
+            {earnings.expected > 0 && (
+              <>
+                Ещё придёт {formatRub(earnings.expected)}
+                {earnings.expectedShifts > 0 &&
+                  ` — выплаты и ≈ ${earnings.expectedShifts} ${shiftsWord(earnings.expectedShifts)}`}
+                .{' '}
+              </>
+            )}
+            {earnings.overspent > 0 ? (
               <span className="text-[#FF7A85]">
-                Потрачено больше, чем свободно — сократи траты или доложи меньше.
+                Потрачено на {formatRub(earnings.overspent)} больше, чем пришло в {mon} — сократи
+                траты.
               </span>
+            ) : earnings.free < 0 ? (
+              <>
+                Отложено из денег прошлого месяца — {formatRub(earnings.savedFromCarry)}. Выплаты{' '}
+                {monthNameGen(todayISO())} ещё впереди.
+              </>
             ) : (
               <>
-                Осталось {daysLeftInMonth} {daysWord(daysLeftInMonth)} месяца — это можно тратить по{' '}
-                <b className="text-[#EFF0FA]">≈ {formatRub(perDayFree)}/день</b> без ущерба копилке.
+                Осталось {daysLeftInMonth} {daysWord(daysLeftInMonth)} месяца — после нормы копилки
+                можно тратить по <b className="text-[#EFF0FA]">≈ {formatRub(perDayFree)}/день</b>.
               </>
             )}
           </div>
+
+          {/* Сверка с копилкой — то же число, что на Главной */}
+          {mp.status === 'active' && mp.remaining > 0 && (
+            <div className="mt-2.5 border-t border-white/[0.06] pt-2.5 text-[11.5px] leading-snug text-[#83869E]">
+              В копилку в {mp.monthName} нужно ещё{' '}
+              <b className="text-[#EFF0FA]">{formatRub(mp.remaining)}</b>
+              {alloc.pool > 0 &&
+                !alloc.windowIsNextMonth &&
+                (alloc.shortfall > 0 ? (
+                  <> — это больше, чем придёт до конца месяца ({formatRub(alloc.pool)})</>
+                ) : (
+                  <> — это {Math.round(alloc.share * 100)}% всего, что придёт до конца месяца</>
+                ))}
+              .
+            </div>
+          )}
         </section>
 
         {/* Выплаты и смены месяца */}

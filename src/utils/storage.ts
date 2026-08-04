@@ -91,6 +91,20 @@ function mergeDefaults(raw: Partial<AppState>): AppState {
       ? { ...t, goalId: goals[0].id }
       : t))
 
+  // Цели без startDate: берём дату первой операции, иначе сегодня. Без этого
+  // подставился бы DEFAULT_GOAL.startDate (момент загрузки модуля) — линия плана
+  // ползла бы каждый день, а перенос между месяцами скакал.
+  const today = todayISO()
+  goals = goals.map((g) => {
+    if ((parsed.goals ?? []).find((raw) => raw.id === g.id)?.startDate) return g
+    if (parsed.goal && parsed.goal.startDate) return g
+    const dates = transactions
+      .filter((t) => t.goalId === g.id && (t.kind === 'income' || t.category === 'goal'))
+      .map((t) => t.date)
+    const earliest = dates.length ? dates.reduce((a, b) => (a < b ? a : b)) : today
+    return { ...g, startDate: earliest < today ? earliest : today }
+  })
+
   return {
     ...DEFAULT_STATE,
     goals,

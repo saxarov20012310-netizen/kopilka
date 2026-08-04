@@ -65,8 +65,8 @@ export default function App() {
 
   return (
     <div className="min-h-screen">
-      {tab === 'home' && <Home onAdd={openAdd} />}
-      {tab === 'plan' && <Plan />}
+      {tab === 'home' && <Home onAdd={openAdd} onGoTab={setTab} />}
+      {tab === 'plan' && <Plan onGoTab={setTab} />}
       {tab === 'transactions' && <Transactions onAdd={openAdd} onEdit={openEdit} />}
       {tab === 'settings' && <Settings key={state.activeGoalId} />}
       <TabBar active={tab} onChange={setTab} />
