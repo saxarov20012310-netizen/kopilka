@@ -96,6 +96,9 @@ const MONTHS_NOM = [
 /** «июль» — именительный падеж (для «за июль»). */
 export const monthNameNom = (iso: string): string => MONTHS_NOM[fromISO(iso).getMonth()]
 
+/** «июля» — родительный падеж (для «с июля»). */
+export const monthNameGen = (iso: string): string => MONTHS_GEN[fromISO(iso).getMonth()]
+
 const MONTHS_PREP = [
   'январе', 'феврале', 'марте', 'апреле', 'мае', 'июне',
   'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре',

@@ -1,6 +1,6 @@
 // Централизованные расчёты накоплений. Здесь вся математика приложения.
 import type { AppState, Transaction, IncomeSource } from '../types/models'
-import { daysBetween, todayISO, nextPayday, addDays, addMonths, paydayInMonth, monthNameNom, monthNamePrep, fromISO } from './date'
+import { daysBetween, todayISO, nextPayday, addDays, addMonths, paydayInMonth, monthNameNom, monthNameGen, monthNamePrep, fromISO, toISO } from './date'
 import { activeGoal } from './storage'
 
 export interface Progress {
@@ -55,8 +55,15 @@ export function calcProgress(state: AppState): Progress {
 export interface MonthPace {
   /** Название месяца в предложном падеже («июле»). */
   monthName: string
-  /** Ровная месячная норма к активной цели, ₽. */
+  /** Норма этого месяца с учётом переноса: base + carry (не меньше 0), ₽. */
   needed: number
+  /** Ровная норма месяца по плану цели, без переноса, ₽. */
+  base: number
+  /** Перенос с прошлых месяцев: > 0 — долг (недоложил), < 0 — запас (переложил). */
+  carry: number
+  /** Прошлый месяц: имен. падеж («июнь») и род. («июня») — для подписи переноса. */
+  prevMonthNom: string
+  prevMonthGen: string
   /** Отложено в активную цель в этом месяце, ₽. */
   saved: number
   /** Сколько ещё доложить до нормы месяца, ₽ (0 — норма выполнена). */
@@ -73,9 +80,24 @@ export interface MonthPace {
 }
 
 /**
- * Темп текущего месяца по активной цели: сколько уже отложено против ровной
- * месячной нормы и сколько нужно откладывать в день/неделю, чтобы добить норму
- * до конца месяца.
+ * Сколько должно быть накоплено к дате по линейному плану цели:
+ * от 0 на старте до target к дедлайну. Клампится в [0, target].
+ */
+export function plannedByDate(goal: { target: number; startDate: string; deadline: string }, dateISO: string): number {
+  const start = goal.startDate || todayISO()
+  const totalDays = Math.max(1, daysBetween(start, goal.deadline))
+  const elapsed = daysBetween(start, dateISO)
+  if (elapsed <= 0) return 0
+  return Math.min(goal.target, (goal.target * elapsed) / totalDays)
+}
+
+/**
+ * Темп текущего месяца по активной цели с ПЕРЕНОСОМ разницы между месяцами.
+ *
+ * Норма месяца — не «остаток, размазанный до дедлайна», а догон линии плана:
+ * сколько должно быть накоплено к концу этого месяца минус то, что уже есть.
+ * Поэтому недоложенное в прошлом месяце целиком переезжает в этот (carry > 0),
+ * а переложенное сверх нормы — уменьшает его (carry < 0).
  */
 export function calcMonthPace(state: AppState): MonthPace {
   const goal = activeGoal(state)
@@ -85,11 +107,25 @@ export function calcMonthPace(state: AppState): MonthPace {
   const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
   const daysLeft = lastDay - now.getDate() + 1
 
-  // Ровная месячная норма: остаток цели, размазанный по месяцам до дедлайна.
-  const needed = prog.reached ? 0 : Math.round((prog.remaining * 30) / Math.max(1, prog.daysLeft))
+  const monthStart = today.slice(0, 8) + '01'
+  const monthEnd = toISO(new Date(now.getFullYear(), now.getMonth(), lastDay))
+  const prevMonthEnd = addDays(monthStart, -1)
+
+  // Баланс цели на начало месяца — точка, из которой стартовал этот месяц.
+  const savedBefore = state.transactions.reduce((acc, t) => {
+    if (!affectsSavings(t) || t.goalId !== goal.id) return acc
+    if (t.date >= monthStart) return acc
+    return acc + (t.kind === 'income' ? t.amount : -t.amount)
+  }, 0)
+
+  // Ровная норма месяца по плану и разрыв, накопленный к его началу.
+  const plannedNow = plannedByDate(goal, monthEnd)
+  const plannedPrev = plannedByDate(goal, prevMonthEnd)
+  const base = Math.round(plannedNow - plannedPrev)
+  const carry = Math.round(plannedPrev - savedBefore)
+  const needed = prog.reached ? 0 : Math.max(0, base + carry)
 
   // Отложено в этом месяце именно в активную цель.
-  const monthStart = today.slice(0, 8) + '01'
   const savedRaw = state.transactions.reduce((acc, t) => {
     if (!affectsSavings(t) || t.goalId !== goal.id) return acc
     if (t.date < monthStart || t.date > today) return acc
@@ -105,6 +141,10 @@ export function calcMonthPace(state: AppState): MonthPace {
   return {
     monthName: monthNamePrep(today),
     needed,
+    base,
+    carry,
+    prevMonthNom: monthNameNom(prevMonthEnd),
+    prevMonthGen: monthNameGen(prevMonthEnd),
     saved,
     remaining,
     perDay,

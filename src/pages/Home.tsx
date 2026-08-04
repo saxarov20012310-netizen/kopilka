@@ -108,6 +108,23 @@ export function Home({ onAdd }: { onAdd: OpenAdd }) {
           </span>
           <span className="text-[12.5px] text-muted">из ≈ {formatRub(mp.needed)}</span>
         </div>
+        {/* Из чего сложилась норма: ровная часть + перенос с прошлого месяца */}
+        {mp.carry !== 0 && (
+          <p className="mt-1 text-[11.5px] leading-snug text-muted">
+            {formatRub(mp.base)} норма месяца{' '}
+            {mp.carry > 0 ? (
+              <>
+                + <b className="tabular text-expense">{formatRub(mp.carry)}</b> долг за{' '}
+                {mp.prevMonthNom}
+              </>
+            ) : (
+              <>
+                − <b className="tabular text-income">{formatRub(-mp.carry)}</b> запас с{' '}
+                {mp.prevMonthGen}
+              </>
+            )}
+          </p>
+        )}
         {/* Прогресс-бар месяца */}
         <div className="mt-2 h-2 overflow-hidden rounded-pill" style={{ background: 'var(--ring-track)' }}>
           <div
@@ -117,7 +134,9 @@ export function Home({ onAdd }: { onAdd: OpenAdd }) {
         </div>
         {mp.met ? (
           <p className="mt-2 text-[12.5px] font-medium text-income">
-            Норма месяца выполнена — так держать!
+            {mp.needed === 0 && mp.carry < 0
+              ? 'Ты впереди плана — в этом месяце можно не откладывать.'
+              : 'Норма месяца выполнена — так держать!'}
           </p>
         ) : (
           <p className="mt-2 text-[12.5px] leading-snug text-muted">
