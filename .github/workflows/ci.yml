@@ -1,0 +1,24 @@
+# Проверки на каждый push и pull request.
+#
+# deploy.yml собирает и публикует на GitHub Pages, но только с main и уже
+# по факту мержа. Этот workflow гоняет ту же сборку на любой ветке, чтобы
+# сломанный TypeScript был виден до слияния, а не после публикации.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    name: Сборка
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+      # Скрипт build = tsc --noEmit && vite build: проверка типов и сама сборка.
+      - run: npm ci
+      - run: npm run build
